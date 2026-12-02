@@ -37,7 +37,8 @@
 *.hex
 *.o65
 *.bin
-kikuyu
+kikuyu_cli
+kikuyu_gui
 run_tests
 
 # Testing ASM
