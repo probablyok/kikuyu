@@ -9,11 +9,13 @@
 // Alias to avoid verbosity
 typedef struct option Option;
 
-/// @brief Helper for displaying the helper message to avoid redundancy
-/// @param prog_name Name of the program. Extract if with `argv[0]`
-/// @param steam The output buffer being written to (usually `stderr` or `stdout`)
-static void print_usage(const char* prog_name, FILE* stream) {
-    fprintf(stream, "Usage: %s [options] bin_file\n", prog_name);
+/// @brief Helper for displaying the usage message to avoid redundancy
+/// @param prog_name Name of the program. Extract it with `argv[0]`
+/// @param stream The output buffer being written to (usually `stderr` or `stdout`)
+/// @param bin_required Whether `bin_file` is required (true for CLI, false for GUI)
+static void print_usage(const char* prog_name, FILE* stream, bool bin_required) {
+    const char* bin_arg = bin_required ? "bin_file" : "[bin_file]";
+    fprintf(stream, "Usage: %s [options] %s\n", prog_name, bin_arg);
 }
 
 /// @brief Helper for parsing a hex offset for -o with error handling
@@ -89,7 +91,7 @@ void handle_cli_args(int argc, char** argv, CmdArgs* cmd_args) {
             cmd_args->is_debug = true;
             break;
         case 'h':
-            print_usage(argv[0], stdout);
+            print_usage(argv[0], stdout, true);
             printf("Simple NMOS 6502 emulator written in C\n\n");
             printf("-o, --offset\n  Specifies the offset into CPU memory (in base 16) where the "
                    "program contents are loaded. Offset is 0x0000 if not specified.\n");
@@ -101,7 +103,7 @@ void handle_cli_args(int argc, char** argv, CmdArgs* cmd_args) {
                    "mode, and off by default.\n");
             exit(EXIT_SUCCESS);
         default:
-            print_usage(argv[0], stderr);
+            print_usage(argv[0], stderr, true);
             exit(EXIT_FAILURE);
         }
     }
@@ -111,7 +113,7 @@ void handle_cli_args(int argc, char** argv, CmdArgs* cmd_args) {
         cmd_args->bin_file = argv[optind];
     } else {
         fprintf(stderr, "Error: Missing required binary file\n");
-        print_usage(argv[0], stderr);
+        print_usage(argv[0], stderr, true);
         exit(EXIT_FAILURE);
     }
 }
@@ -137,24 +139,18 @@ void handle_gui_args(int argc, char** argv, CmdArgs* cmd_args) {
             break;
 
         case 'h':
-            print_usage(argv[0], stdout);
+            print_usage(argv[0], stdout, false);
             printf("Simple NMOS 6502 emulator (GUI)\n\n");
             printf("-o, --offset\n  Specifies the offset into CPU memory (in base 16) where the "
                    "program contents are loaded. Offset is 0x0000 if not specified.\n");
             exit(EXIT_SUCCESS);
 
         default:
-            print_usage(argv[0], stderr);
+            print_usage(argv[0], stderr, false);
             exit(EXIT_FAILURE);
         }
     }
 
-    // Get binary file
-    if (optind < argc) {
-        cmd_args->bin_file = argv[optind];
-    } else {
-        fprintf(stderr, "Error: Missing required binary file\n");
-        print_usage(argv[0], stderr);
-        exit(EXIT_FAILURE);
-    }
+    // Get OPTIONAL binary file
+    cmd_args->bin_file = optind < argc ? argv[optind] : NULL;
 }

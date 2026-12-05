@@ -5,14 +5,48 @@
 #include "layout_helper.h"
 #include "raygui.h"
 #include "raylib.h"
+#include "safe_wrappers.h"
 
-#include "math.h"
+#ifndef RAYGUI_WINDOWBOX_STATUSBAR_HEIGHT
+#define RAYGUI_WINDOWBOX_STATUSBAR_HEIGHT 24
+#endif
+
+#define GUI_WINDOW_FILE_DIALOG_IMPLEMENTATION
+#include "gui_window_file_dialog.h"
+
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 
 #define MIN_HZ 0.5f    // 1 cycle every 2 secs at 60FPS
 #define MAX_HZ 6000.0f // 100 cycles/frame at 60FPS
 
+// Loads a ROM image and resets emulator for GUI mode
+static bool load_rom_image(const char* path, Cpu* cpu, long offset, bool* running,
+                           float* cycle_accum, uint64_t* total_cycles, int* mem_page) {
+    Cpu next_cpu = {0};
+    if (!safe_read_file_bin(path, &next_cpu, offset)) {
+        
+        return false;
+    }
+
+    if (next_cpu.mem[CPU_MEM_RESET_VEC_ADDR_L] == 0x00 &&
+        next_cpu.mem[CPU_MEM_RESET_VEC_ADDR_H] == 0x00) {
+        next_cpu.mem[CPU_MEM_RESET_VEC_ADDR_L] = (uint8_t)(offset & 0xFF);
+        next_cpu.mem[CPU_MEM_RESET_VEC_ADDR_H] = (uint8_t)((offset >> 8) & 0xFF);
+    }
+
+    *cpu = next_cpu;
+    cpu_reset(cpu);
+
+    *running = false;
+    *cycle_accum = 0.0f;
+    *total_cycles = 0;
+    *mem_page = (int)(offset >> 8) & 0xFF;
+    return true;
+}
+
+// Log scale for slider
 static float slider_to_hz(float t) { return MIN_HZ * powf(MAX_HZ / MIN_HZ, t); }
 
 /// @brief Draws the toolbar part of the GUI
@@ -21,14 +55,22 @@ static float slider_to_hz(float t) { return MIN_HZ * powf(MAX_HZ / MIN_HZ, t); }
 /// @param running Flag for whether the emulation is currently running
 /// @param cycles_per_frame Rate to tick emulaotr
 /// @param total_cycles Total number of times emulator has been kicked before reset
+/// @param file_dialog Pointer to file dialog state for loading ROMs
 static void draw_toolbar(Rectangle bar, Cpu* cpu, bool* running, float* speed_t,
-                         float* cycles_accum, uint64_t* total_cycles) {
+                         float* cycles_accum, uint64_t* total_cycles,
+                         GuiWindowFileDialogState* file_dialog) {
     const float gap = 6.0f;
+
+    if (GuiButton(layout_cut_left(&bar, 56.0f, gap), "Open")) {
+        *running = false;
+        file_dialog->windowActive = true;
+    }
 
     GuiToggle(layout_cut_left(&bar, 72.0f, gap), *running ? "Pause" : "Run", running);
 
     if (*running)
         GuiDisable();
+
     if (GuiButton(layout_cut_left(&bar, 85.0f, gap), "Step Inst")) {
         do {
             cpu_tick(cpu);
@@ -236,14 +278,38 @@ void gui_run(const CmdArgs* cmd_args, Cpu* cpu) {
     SetWindowMinSize(820, 560);
     SetTargetFPS(60);
 
+    // Stop ESC from exiting program
+    SetExitKey(0);
+
     bool running = false;
     float speed_t = 0.51f;
     float cycles_accum = 0.0f;
     uint64_t total_cycles = 0;
     int mem_page = (int)(cmd_args->bin_offset >> 8) & 0xFF;
 
+    GuiWindowFileDialogState file_dialog = InitGuiWindowFileDialog(GetWorkingDirectory());
+
     while (!WindowShouldClose()) {
-        if (running) {
+        // Handle drag+drop ROM onto the window
+        if (IsFileDropped()) {
+            FilePathList dropped = LoadDroppedFiles();
+            if (dropped.count > 0) {
+                load_rom_image(dropped.paths[0], cpu, cmd_args->bin_offset, &running, &cycles_accum,
+                               &total_cycles, &mem_page);
+            }
+            UnloadDroppedFiles(dropped);
+        }
+
+        // Handle file selection from modal dialog
+        if (file_dialog.SelectFilePressed) {
+            const char* full_path =
+                TextFormat("%s/%s", file_dialog.dirPathText, file_dialog.fileNameText);
+            load_rom_image(full_path, cpu, cmd_args->bin_offset, &running, &cycles_accum,
+                           &total_cycles, &mem_page);
+            file_dialog.SelectFilePressed = false;
+        }
+
+        if (running && !file_dialog.windowActive) {
             float dt = GetFrameTime();
 
             cycles_accum += slider_to_hz(speed_t) * dt;
@@ -257,12 +323,16 @@ void gui_run(const CmdArgs* cmd_args, Cpu* cpu) {
         BeginDrawing();
         ClearBackground(GetColor(GuiGetStyle(DEFAULT, BACKGROUND_COLOR)));
 
+        // Lock the controls when dialog modal open
+        if (file_dialog.windowActive)
+            GuiLock();
+
         Rectangle root = layout_pad(
             (Rectangle){0.0f, 0.0f, (float)GetScreenWidth(), (float)GetScreenHeight()}, 8.0f);
 
         // Top toolbar
         Rectangle top_bar = layout_cut_top(&root, 32.0f, 8.0f);
-        draw_toolbar(top_bar, cpu, &running, &speed_t, &cycles_accum, &total_cycles);
+        draw_toolbar(top_bar, cpu, &running, &speed_t, &cycles_accum, &total_cycles, &file_dialog);
 
         // Left (28%) and right (72%) columns
         Rectangle left_col = layout_cut_left(&root, 152.0f, 8.0f);
@@ -282,7 +352,18 @@ void gui_run(const CmdArgs* cmd_args, Cpu* cpu) {
         draw_memory_panel(mem_box, cpu, &mem_page);
         draw_status_panel(sr_box, cpu->sr);
 
+        // Unlock controls and draw file dialog lsat over all panels
+        if (file_dialog.windowActive)
+            GuiUnlock();
+
+        GuiWindowFileDialog(&file_dialog);
+
         EndDrawing();
+    }
+
+    // Unload any directory files before closing window
+    if (file_dialog.dirFiles.paths != NULL) {
+        UnloadDirectoryFiles(file_dialog.dirFiles);
     }
 
     CloseWindow();

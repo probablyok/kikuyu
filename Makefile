@@ -116,7 +116,7 @@ $(TEST_TARGET): $(CORE_OBJS) $(TEST_OBJS)
 $(GUI_ONLY_OBJS): CFLAGS += $(GUI_CFLAGS)
 
 # Suppress third-party raygui header warnings in main_gui.c
-$(OBJ_DIR)/main_gui.o: CFLAGS += -Wno-unused-function -Wno-unused-parameter -Wno-format -Wno-implicit-fallthrough
+$(OBJ_DIR)/main_gui.o $(OBJ_DIR)/gui_mode.o: CFLAGS += -Wno-unused-function -Wno-unused-parameter -Wno-format -Wno-implicit-fallthrough
 
 # Compile standard C sources
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c | $(OBJ_DIR)
