@@ -68,7 +68,7 @@ make gui
 ./kikuyu_gui path_to_bin
 ```
 
-where `path_to_bin` is some 6502 assembled binary the emulator runs.
+where `path_to_bin` is some 6502 assembled binary the emulator runs. The CLI mode requires you specify a binary, whereas its optional for the GUI mode. You can specify a file in the GUI by dragging the binary onto the window or by using the file selector.
 
 **NOTE**: GUI mode requires [Raylib](https://github.com/raysan5/raylib) libraries are installed. See [here](#dependencies) for OS-specific installation instructions.
 
